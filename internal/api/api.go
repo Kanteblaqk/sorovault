@@ -1821,7 +1821,11 @@ func (s *Server) errorStatus(r *http.Request, err error) (int, string) {
 		return http.StatusBadRequest, err.Error()
 
 	default:
-		s.log.ErrorContext(r.Context(), "request failed")
+		s.log.ErrorContext(r.Context(), "request failed",
+			"error", err,
+			"route", routePattern(r),
+			"request_id", middleware.GetReqID(r.Context()),
+		)
 		return http.StatusInternalServerError, "internal error"
 	}
 }
