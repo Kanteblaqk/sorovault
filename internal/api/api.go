@@ -1833,11 +1833,10 @@ func (s *Server) errorStatus(r *http.Request, err error) (int, string) {
 
 	default:
 		// The error text is not logged: it can carry request data or
-		// credentials. The concrete type and the matched route are enough to
-		// find the failing path.
+		// credentials. The concrete error type is enough to
+		// narrow down the failing path.
 		s.log.ErrorContext(r.Context(), "request failed",
 			"error_type", fmt.Sprintf("%T", err),
-			"route", routePattern(r),
 		)
 		return http.StatusInternalServerError, "internal error"
 	}
