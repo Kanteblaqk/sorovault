@@ -559,6 +559,7 @@ func (s *Server) setContractTags(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.recordAudit(r, store.AuditActionUpdateTags, network, contractID)
 	contract, err := s.reg.Store().GetContract(r.Context(), network, contractID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -656,7 +657,11 @@ func (s *Server) setContractDeprecation(w http.ResponseWriter, r *http.Request) 
 	}
 	if successor != "" {
 		if _, err := s.reg.Store().GetContract(r.Context(), network, successor); err != nil {
-			writeError(w, http.StatusBadRequest, "successor "+successor+" is not registered on "+network)
+			if errors.Is(err, store.ErrNotFound) {
+				writeError(w, http.StatusBadRequest, "successor "+successor+" is not registered on "+network)
+				return
+			}
+			s.fail(w, r, err)
 			return
 		}
 	}
@@ -1554,6 +1559,7 @@ func (s *Server) renameContract(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.recordAudit(r, store.AuditActionRename, contract.Network, contract.ContractID)
 	writeJSON(w, http.StatusOK, contract)
 }
 
@@ -1698,19 +1704,24 @@ func (s *Server) subscribeContract(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	req.ContractIDs = normalizeContractIDs(req.ContractIDs)
 	if err := validateSubscription(req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	net, _ := s.network(r)
+	net, err := s.network(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	secret, err := s.reg.Store().Subscribe(r.Context(), net, req.ContractIDs, req.URL)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, subscribeResponse{
+	writeJSON(w, http.StatusCreated, subscribeResponse{
 		ID:        secret,
 		Network:   net,
 		Contracts: len(req.ContractIDs),
@@ -1872,6 +1883,22 @@ func retryAfterSeconds(d time.Duration) int {
 
 // maxSubscriptionContracts bounds how many contracts one subscription covers.
 const maxSubscriptionContracts = 20
+
+// normalizeContractIDs trims each ID and drops duplicates while keeping the
+// first-seen order. An empty entry is kept so validation rejects it.
+func normalizeContractIDs(ids []string) []string {
+	seen := make(map[string]struct{}, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
 
 // validateSubscription checks a subscription request before anything is
 // stored: at least one well-formed contract ID, and an absolute HTTP(S)
