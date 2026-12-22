@@ -1832,10 +1832,12 @@ func (s *Server) errorStatus(r *http.Request, err error) (int, string) {
 		return http.StatusBadRequest, err.Error()
 
 	default:
+		// The error text is not logged: it can carry request data or
+		// credentials. The concrete type and the matched route are enough to
+		// find the failing path.
 		s.log.ErrorContext(r.Context(), "request failed",
-			"error", err,
+			"error_type", fmt.Sprintf("%T", err),
 			"route", routePattern(r),
-			"request_id", middleware.GetReqID(r.Context()),
 		)
 		return http.StatusInternalServerError, "internal error"
 	}
